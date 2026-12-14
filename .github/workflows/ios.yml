@@ -1,0 +1,70 @@
+name: iOS
+
+# Builds the iPad app: an unsigned IPA (install it with Sideloadly or
+# AltStore, which sign it with your own Apple ID) and a simulator build that
+# is launched on an iPad simulator and photographed. Nothing is published.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["feature/ios"]
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+
+      - uses: swatinem/rust-cache@v2
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Generate the Xcode project
+        run: |
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          pnpm tauri ios init --ci
+
+      - name: Unsigned IPA (device)
+        run: pnpm tauri ios build --no-sign --ci
+
+      - name: Simulator build
+        run: pnpm tauri ios build --target aarch64-sim --no-sign --ci
+
+      - name: Launch on an iPad simulator
+        run: |
+          set -x
+          DEV=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | test("iPad"))][0].udid')
+          xcrun simctl boot "$DEV"
+          xcrun simctl bootstatus "$DEV" -b
+          APP=$(find apps/desktop/src-tauri/gen/apple/build -name "*.app" -path "*sim*" | head -1)
+          echo "app: $APP"
+          xcrun simctl install "$DEV" "$APP"
+          xcrun simctl launch "$DEV" io.github.ouyang-matters.phdracket
+          mkdir -p shots
+          sleep 20
+          xcrun simctl io "$DEV" screenshot shots/ipad-1.png
+          sleep 10
+          xcrun simctl io "$DEV" screenshot shots/ipad-2.png
+          xcrun simctl spawn "$DEV" log show --last 2m --predicate 'process == "PhDRacket"' > shots/log.txt || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios
+          path: |
+            apps/desktop/src-tauri/gen/apple/build/arm64/*.ipa
+            shots/
+          if-no-files-found: warn

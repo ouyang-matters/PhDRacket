@@ -279,7 +279,7 @@ pub fn move_into(root: &Path, src: &Path, dest_dir: &Path) -> Result<PathBuf> {
     if fs::rename(src, &target).is_err() {
         // Across volumes: copy, then remove the original only after the copy worked.
         copy_recursive(src, &target)?;
-        trash::delete(src).map_err(|e| FileError::Trash(e.to_string()))?;
+        system_trash(src)?;
     }
     Ok(target)
 }
@@ -297,7 +297,24 @@ pub fn trash(root: &Path, path: &Path) -> Result<()> {
         fs::rename(path, copy_name(&dir, &name, path.is_dir()))?;
         return Ok(());
     }
+    system_trash(path)
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+fn system_trash(path: &Path) -> Result<()> {
     trash::delete(path).map_err(|e| FileError::Trash(e.to_string()))
+}
+
+/// iOS and Android have no system trash: deleted files go to a "Recently
+/// Deleted" folder in the app's own storage, never deleted permanently.
+#[cfg(any(target_os = "ios", target_os = "android"))]
+fn system_trash(path: &Path) -> Result<()> {
+    let home = std::env::var_os("HOME").map(PathBuf::from).ok_or_else(|| FileError::Trash("no app folder".into()))?;
+    let dir = home.join("Library").join("Recently Deleted");
+    fs::create_dir_all(&dir)?;
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    fs::rename(path, copy_name(&dir, &name, path.is_dir()))?;
+    Ok(())
 }
 
 const MAX_READ: u64 = 4 * 1024 * 1024;

@@ -61,6 +61,19 @@ pub async fn browser_open(app: AppHandle, id: String, url: String, x: f64, y: f6
     if let Some(existing) = app.get_webview(&label) {
         return existing.navigate(url).map_err(|e| e.to_string());
     }
+    #[cfg(mobile)]
+    {
+        let _ = (x, y, width, height);
+        return Err("Web pages open in Safari on iPad.".into());
+    }
+    #[cfg(desktop)]
+    open_child(app, id, label, url, x, y, width, height)
+}
+
+/// A child webview over the tab's area (desktop only).
+#[cfg(desktop)]
+#[allow(clippy::too_many_arguments)]
+fn open_child(app: AppHandle, id: String, label: String, url: Url, x: f64, y: f64, width: f64, height: f64) -> Result<(), String> {
     let window = app.get_window("main").ok_or("no main window")?;
     let (a, b, c, d) = (app.clone(), app.clone(), app.clone(), app.clone());
     let (id1, id2, id3, id4) = (id.clone(), id.clone(), id.clone(), id.clone());
