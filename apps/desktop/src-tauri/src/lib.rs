@@ -5,6 +5,7 @@
 mod browser;
 mod commands;
 mod local_files;
+#[cfg(target_os = "macos")]
 mod menu;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
